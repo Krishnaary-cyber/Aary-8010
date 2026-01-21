@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arya's Social App</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { --primary: #007bff; --success: #28a745; --danger: #dc3545; --bg: #f8f9fa; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; }
+        .container { width: 100%; max-width: 450px; }
+        .card { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 15px; border: 1px solid #eee; }
+        input { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 8px; color: white; font-weight: bold; cursor: pointer; margin-top: 5px; }
+        .video-box { width: 100%; background: #000; border-radius: 10px; margin-top: 10px; aspect-ratio: 4/3; object-fit: cover; }
+        .status-id { background: #eef2ff; padding: 10px; border: 1px dashed var(--primary); border-radius: 8px; word-break: break-all; color: var(--primary); font-family: monospace; display: block; margin: 10px 0; }
+        #loader { display: none; text-align: center; color: var(--primary); padding: 10px; }
+        #main-app, #auth-section { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="card" style="text-align: center;">
+            <h2 style="margin:0; color:var(--primary);">🚀 Arya's Hub</h2>
+        </div>
+
+        <div id="auth-section" style="display: block;" class="card">
+            <h3>Login / Sign Up</h3>
+            <input type="email" id="email" placeholder="Email Address">
+            <input type="password" id="password" placeholder="Password">
+            <button style="background: var(--primary);" onclick="handleAuth('signup')">Create Account</button>
+            <button style="background: #6c757d; margin-top: 8px;" onclick="handleAuth('login')">Login</button>
+        </div>
+
+        <div id="main-app">
+            <div class="card">
+                <p id="user-email" style="font-weight: bold;"></p>
+                <small>Your ID (इसे कॉपी करके दोस्त को भेजें):</small>
+                <span id="my-id" class="status-id">Connecting...</span>
+                <button style="background: var(--danger); padding: 8px;" onclick="handleLogout()">Logout</button>
+            </div>
+
+            <div class="card">
+                <h3>📞 Video/Voice Call</h3>
+                <input type="text" id="remoteID" placeholder="दोस्त की ID यहाँ पेस्ट करें">
+                <button style="background: var(--primary);" onclick="makeCall(true)">📹 Start Video Call</button>
+                <button style="background: var(--success); margin-top:8px;" onclick="makeCall(false)">🎤 Voice Call Only</button>
+                
+                <div style="margin-top:15px;">
+                    <small>Your Camera:</small>
+                    <video id="localVideo" class="video-box" autoplay muted playsinline></video>
+                    <small style="display:block; margin-top:10px;">Friend's Camera:</small>
+                    <video id="remoteVideo" class="video-box" autoplay playsinline></video>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>📤 Upload Video</h3>
+                <input type="file" id="videoInput" accept="video/*">
+                <div id="loader">Uploading... ⏳</div>
+                <button style="background: var(--success);" onclick="handleUpload()">Upload to Gallery</button>
+                <div id="videoGallery" style="margin-top:15px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-app.js";
+        import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-auth.js";
+        import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.0.0/firebase-storage.js";
+
+        // आपका Firebase Config यहाँ सेट कर दिया गया है
+        const firebaseConfig = {
+            apiKey: "AIzaSyDRN8q3Fa8k0t_Va3Bs6Vh1GKG-orWlEiM",
+            authDomain: "aary-8010.firebaseapp.com",
+            projectId: "aary-8010",
+            storageBucket: "aary-8010.firebasestorage.app",
+            messagingSenderId: "92531361754",
+            appId: "1:92531361754:web:5afc19d700b2671bace2e3"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const storage = getStorage(app);
+        const peer = new Peer();
+        let localStream = null;
+
+        // लॉगिन और साइनअप
+        window.handleAuth = (type) => {
+            const e = document.getElementById('email').value;
+            const p = document.getElementById('password').value;
+            if(!e || !p) return alert("Email और Password भरें");
+            const action = type === 'signup' ? createUserWithEmailAndPassword : signInWithEmailAndPassword;
+            action(auth, e, p).catch(err => alert("Error: " + err.message));
+        };
+
+        window.handleLogout = () => signOut(auth).then(() => location.reload());
+
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                document.getElementById('auth-section').style.display = 'none';
+                document.getElementById('main-app').style.display = 'block';
+                document.getElementById('user-email').innerText = "👤 " + user.email;
+            }
+        });
+
+        // वीडियो कॉल (PeerJS)
+        peer.on('open', id => document.getElementById('my-id').innerText = id);
+        
+        window.makeCall = async (video) => {
+            const rID = document.getElementById('remoteID').value;
+            if(!rID) return alert("दोस्त की ID डालें!");
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({video: video, audio: true});
+                document.getElementById('localVideo').srcObject = localStream;
+                const call = peer.call(rID, localStream);
+                call.on('stream', rs => document.getElementById('remoteVideo').srcObject = rs);
+            } catch (err) { alert("Camera Access Denied!"); }
+        };
+
+        peer.on('call', async (call) => {
+            if(confirm("Incoming Call! क्या आप उठाना चाहते हैं?")) {
+                localStream = await navigator.mediaDevices.getUserMedia({video: true, audio: true});
+                document.getElementById('localVideo').srcObject = localStream;
+                call.answer(localStream);
+                call.on('stream', rs => document.getElementById('remoteVideo').srcObject = rs);
+            }
+        });
+
+        // वीडियो अपलोड
+        window.handleUpload = async () => {
+            const file = document.getElementById('videoInput').files[0];
+            if(!file) return alert("फाइल चुनें");
+            document.getElementById('loader').style.display = 'block';
+            const sRef = ref(storage, 'vids/' + Date.now() + "_" + file.name);
+            try {
+                const snap = await uploadBytes(sRef, file);
+                const url = await getDownloadURL(snap.ref);
+                document.getElementById('videoGallery').innerHTML += `<video src="${url}" controls style="width:100%; border-radius:10px; margin-bottom:10px;"></video>`;
+                alert("Upload सफल!");
+            } catch (e) { alert("Upload Failed! (Check Storage Rules)"); }
+            document.getElementById('loader').style.display = 'none';
+        };
+    </script>
+</body>
+</html>
